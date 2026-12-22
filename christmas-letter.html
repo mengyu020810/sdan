@@ -10,6 +10,11 @@
     --sans: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
     --gold: #f3e3c3;
     --ink: #eef3ff;
+    --vw: 1vw;
+    --vh: 1vh;
+    --logical-w: 100vw;
+    --logical-h: 100vh;
+    --rot-shift: 100vw;
   }
   * { box-sizing: border-box; }
   html, body {
@@ -18,6 +23,16 @@
     overflow: hidden;
     background: #040612;
     color: var(--ink);
+  }
+  /* 手机竖屏时，把整个画面顺时针旋转 90°，强制以横版显示 */
+  html.force-landscape body {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: var(--logical-w);
+    height: var(--logical-h);
+    transform: translateX(var(--rot-shift)) rotate(90deg);
+    transform-origin: 0 0;
   }
   body {
     position: relative;
@@ -104,7 +119,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: clamp(14px, 2.2vh, 26px);
+    gap: clamp(14px, calc(var(--vh) * 2.2), 26px);
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -132,7 +147,7 @@
     margin: 0;
     background: none;
     cursor: pointer;
-    width: clamp(150px, 17vw, 226px);
+    width: clamp(150px, calc(var(--vw) * 17), 226px);
     filter: drop-shadow(0 0 26px rgba(140, 175, 255, .5)) drop-shadow(0 20px 34px rgba(0, 0, 0, .45));
     -webkit-tap-highlight-color: transparent;
   }
@@ -155,7 +170,7 @@
   .envelope-btn:hover .env-art { filter: brightness(1.14); }
   .delivery {
     font-family: var(--serif);
-    font-size: clamp(14px, 1.55vw, 19px);
+    font-size: clamp(14px, calc(var(--vw) * 1.55), 19px);
     color: #f4ecdc;
     letter-spacing: .14em;
     opacity: 0;
@@ -210,7 +225,7 @@
     letter-spacing: .05em;
     line-height: 1.7;
     font-weight: 400;
-    font-size: clamp(22px, 2.45vw, 36px);
+    font-size: clamp(22px, calc(var(--vw) * 2.45), 36px);
     text-shadow: 0 0 24px rgba(255, 224, 178, .18), 0 3px 22px rgba(0, 0, 0, .65);
     transform: translateY(56px);
     opacity: 0;
@@ -254,7 +269,7 @@
     color: #efe9dc;
     letter-spacing: .06em;
     line-height: 1.9;
-    font-size: clamp(15px, 1.35vw, 20px);
+    font-size: clamp(15px, calc(var(--vw) * 1.35), 20px);
     text-shadow: 0 2px 18px rgba(0, 0, 0, .55);
     display: flow-root;
   }
@@ -293,7 +308,7 @@
   .skip-btn {
     position: absolute;
     right: 0;
-    bottom: 2vh;
+    bottom: calc(var(--vh) * 2);
     padding: 10px 14px;
     border: 0;
     background: none;
@@ -311,34 +326,20 @@
   .skip-btn:hover, .skip-btn:focus-visible { color: rgba(255, 255, 255, .9); outline: none; }
   .letter-stage.done .skip-btn { opacity: 0; pointer-events: none; }
 
-  @media (max-width: 820px) {
-    .letter-stage {
-      left: 5%;
-      right: 5%;
-      top: 28%;
-      bottom: 2%;
-      padding: 0;
-      background: radial-gradient(ellipse at 50% 50%, rgba(4, 7, 22, .52), rgba(4, 7, 22, 0) 76%);
-    }
-    .focus-line {
-      left: 0;
-      width: 96%;
-      font-size: clamp(19px, 5vw, 25px);
-      letter-spacing: .03em;
-    }
-    .letter-inner {
-      width: 100%;
-      margin-left: 0;
-      font-size: 14px;
-    }
-    .letter-head { font-size: 1.35em; letter-spacing: .14em; }
-    .letter-closing { font-size: 1.35em; letter-spacing: .25em; }
-    .skip-btn { bottom: 0; }
-    .delivery { font-size: clamp(13px, 3.6vw, 17px); letter-spacing: .08em; }
+  /* 手机横屏等高度较小的屏幕：让文字排版更紧凑，保证完整信能放下 */
+  html.compact-height .focus-line { line-height: 1.45; }
+  html.compact-height .letter-inner { line-height: 1.58; }
+  html.compact-height .letter-inner::before { margin-bottom: .55em; font-size: .44em; }
+  html.compact-height .letter-head {
+    font-size: 1.5em;
+    margin-bottom: .38em;
+    line-height: 1.32;
   }
-  @media (max-height: 640px) {
-    .letter-stage { top: 0; }
-    .focus-line { font-size: clamp(17px, 1.9vw, 24px); }
+  html.compact-height .letter-block { margin-bottom: .34em; }
+  html.compact-height .letter-closing {
+    margin-top: .65em;
+    font-size: 1.42em;
+    line-height: 1.35;
   }
 </style>
 </head>
@@ -481,6 +482,7 @@
 
   /* ================= 尺寸 / 场景状态 ================= */
   let W = 0, H = 0, DPR = 1, groundY = 0, smallScreen = false;
+  let forceLandscape = false;
 
   let startTime = null;
   let time = 0;
@@ -1982,10 +1984,18 @@
 
   window.addEventListener('pointermove', function (e) {
     if (!dragging || (dragId !== null && e.pointerId !== dragId)) return;
-    const dx = e.clientX - dragX;
-    const dy = e.clientY - dragY;
+    const rawDx = e.clientX - dragX;
+    const rawDy = e.clientY - dragY;
     dragX = e.clientX;
     dragY = e.clientY;
+
+    // 强制横版时整个画面被顺时针旋转了 90°，需要把手指位移换算回逻辑坐标
+    let dx = rawDx;
+    let dy = rawDy;
+    if (forceLandscape) {
+      dx = rawDy;
+      dy = -rawDx;
+    }
 
     view3D.targetYaw += dx * 0.009;
     view3D.targetPitch = clamp(view3D.targetPitch + dy * 0.0032, -0.45, 0.45);
@@ -2006,8 +2016,34 @@
 
   /* ================= 布局 / 初始化 ================= */
   function layout() {
-    W = window.innerWidth;
-    H = window.innerHeight;
+    const visualW = window.innerWidth;
+    const visualH = window.innerHeight;
+    const coarsePointer =
+      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+      ((navigator.maxTouchPoints || 0) > 0 && visualW <= 820);
+
+    // 手机竖屏时强制以横版显示：把整个画面旋转 90°，并按横屏尺寸重新排版
+    forceLandscape = !!coarsePointer && visualH > visualW && visualW <= 900;
+
+    const root = document.documentElement;
+    root.classList.toggle('force-landscape', forceLandscape);
+
+    if (forceLandscape) {
+      W = visualH;
+      H = visualW;
+      root.style.setProperty('--logical-w', W + 'px');
+      root.style.setProperty('--logical-h', H + 'px');
+      root.style.setProperty('--rot-shift', visualW + 'px');
+    } else {
+      W = visualW;
+      H = visualH;
+    }
+
+    // 所有 CSS 里的视口单位都改用逻辑（横屏）尺寸
+    root.style.setProperty('--vw', (W / 100) + 'px');
+    root.style.setProperty('--vh', (H / 100) + 'px');
+    root.classList.toggle('compact-height', H < 560);
+
     DPR = Math.min(window.devicePixelRatio || 1, 2);
     smallScreen = W < 820;
 
@@ -2038,6 +2074,15 @@
   envelopeBtn.disabled = false;
 
   window.addEventListener('resize', function () { layout(); });
+  window.addEventListener('orientationchange', function () {
+    setTimeout(layout, 120);
+    setTimeout(layout, 450);
+  });
+  if (window.screen && window.screen.orientation && window.screen.orientation.addEventListener) {
+    window.screen.orientation.addEventListener('change', function () {
+      setTimeout(layout, 120);
+    });
+  }
 
   /* ================= 主循环 ================= */
   function frame(now) {
