@@ -1257,10 +1257,6 @@
         hx: heartPts[i].hx,
         hy: heartPts[i].hy,
         hz: heartPts[i].hz,
-        heartOutline: heartPts[i].outline,
-        heartRimColor: heartPts[i].outline
-          ? (Math.random() < 0.62 ? 'pink' : Math.random() < 0.45 ? 'red' : 'gold')
-          : null,
         mode: 'hidden',
         x: 0, y: 0, vx: 0, vy: 0,
         fromX: 0, fromY: 0,
@@ -1518,8 +1514,8 @@
     ctx.globalCompositeOperation = 'lighter';
     for (const p of particles) {
       if (p.mode === 'hidden') continue;
-      // 爱心完全成形后，星点退到实心爱心背后做微弱星尘，避免变成一团散乱光点
-      let a = p.baseAlpha * (1 - 0.86 * heartLayerAlpha);
+      // 爱心完全成形后，星点退到实心爱心背后做微弱星尘，避免边缘出现光点圈
+      let a = p.baseAlpha * (1 - 0.94 * heartLayerAlpha);
       let size = p.size;
 
       if (p.mode === 'tree' || p.mode === 'heart') {
@@ -1536,19 +1532,8 @@
       }
 
       if (a <= 0.015) continue;
-      let colorKey = p.color;
-      if (p.heartOutline && (p.mode === 'heart' || p.mode === 'toHeart')) {
-        // 爱心外圈用更亮、更统一的主题色，让轮廓清晰像图1
-        colorKey = p.heartRimColor || 'pink';
-        if (p.mode === 'heart') {
-          a *= 1.16;
-          size *= 1.12;
-        }
-      } else if (p.mode === 'heart') {
-        a *= 1.05;
-      }
       ctx.globalAlpha = clamp(a, 0, 1);
-      ctx.drawImage(glowSprites[themeColor(colorKey)], p.x - size / 2, p.y - size / 2, size, size);
+      ctx.drawImage(glowSprites[themeColor(p.color)], p.x - size / 2, p.y - size / 2, size, size);
     }
     ctx.restore();
   }
@@ -2165,14 +2150,14 @@
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     let size = m.halfW * 3.8;
-    ctx.globalAlpha = appear * 0.13;
+    ctx.globalAlpha = appear * 0.07;
     ctx.drawImage(
       glowSprites[themeColor('crimson')],
       m.cx - size / 2, m.cy - size * 0.46,
       size, size * 0.92
     );
     size = m.halfW * 2.5;
-    ctx.globalAlpha = appear * 0.09;
+    ctx.globalAlpha = appear * 0.04;
     ctx.drawImage(
       glowSprites[themeColor('pink')],
       m.cx - size / 2, m.cy - size * 0.46,
@@ -2185,27 +2170,17 @@
   function drawSolidHeart(cx, geo, appear) {
     if (appear <= 0.01 || heartBoundary.length < 3) return;
     const m = heartMetrics(geo, cx);
-    const depth = m.halfW * 0.18;
-    const layers = 7;
+    const depth = m.halfW * 0.14;
+    const layers = 5;
     const light = PALETTE[themeColor('pink')][0];
     const bright = PALETTE[themeColor('red')][0];
     const deep = PALETTE[themeColor('crimson')][0];
     const dark = PALETTE[themeColor('wine')][0];
     const ys = m.cy - geo.midY;
+    // 轻微呼吸感，让实心爱心显得更自然
+    const breath = 1 + 0.007 * Math.sin(time * 1.45);
 
     ctx.save();
-    // 外层柔和光晕
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = appear * 0.20;
-    const glowSize = m.halfW * 3.0;
-    ctx.drawImage(
-      glowSprites[themeColor('crimson')],
-      m.cx - glowSize / 2,
-      m.cy - glowSize * 0.47,
-      glowSize,
-      glowSize * 0.94
-    );
-
     ctx.globalCompositeOperation = 'source-over';
     for (let li = 0; li < layers; li++) {
       const u = li / (layers - 1);
@@ -2213,8 +2188,8 @@
       const pts = [];
       for (const b of heartBoundary) {
         pts.push(project3D(
-          b.hx * m.halfW,
-          ys - b.hy * m.halfH,
+          b.hx * m.halfW * breath,
+          ys - b.hy * m.halfH * breath,
           z3,
           cx, geo.midY, geo
         ));
@@ -2235,7 +2210,7 @@
         grad.addColorStop(0.74, deep);
         grad.addColorStop(1, dark);
         ctx.fillStyle = grad;
-        ctx.globalAlpha = appear * 0.96;
+        ctx.globalAlpha = appear * 0.98;
         ctx.fill();
 
         // 左上柔和高光
@@ -2246,15 +2221,9 @@
         hl.addColorStop(0, light);
         hl.addColorStop(0.55, 'rgba(0,0,0,0)');
         hl.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.globalAlpha = appear * 0.28;
+        ctx.globalAlpha = appear * 0.20;
         ctx.fillStyle = hl;
         ctx.fill();
-
-        // 细微暗边，保证轮廓清楚
-        ctx.strokeStyle = dark;
-        ctx.globalAlpha = appear * 0.55;
-        ctx.lineWidth = Math.max(1.5, m.halfW * 0.010);
-        ctx.stroke();
       } else {
         // 后层稍微深一点，拖动旋转时能看出 3D 厚度
         ctx.fillStyle = li > layers * 0.58 ? deep : dark;
