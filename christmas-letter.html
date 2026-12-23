@@ -802,6 +802,7 @@
   let morphEnd = -10;
   let treeLayerAlpha = 1;
   let heartLayerAlpha = 0;
+  let heartBoundary = [];
   const MORPH_GATHER = 1.25;
   const MORPH_TOTAL = 2.05;
 
@@ -1329,14 +1330,40 @@
       });
     }
 
+    // 单独取一圈有序的边界点，用来自动描绘清晰的爱心轮廓线
+    const boundaryRaw = [];
+    const BN = 180;
+    for (let i = 0; i < BN; i++) {
+      const th = i / BN * TAU;
+      let lo = 0, hi = 2.0;
+      for (let k = 0; k < 28; k++) {
+        const mid = (lo + hi) * 0.5;
+        if (heartImplicit2D(mid * Math.cos(th), mid * Math.sin(th)) <= 0) lo = mid;
+        else hi = mid;
+      }
+      boundaryRaw.push({
+        X: lo * Math.cos(th),
+        V: lo * Math.sin(th)
+      });
+    }
+
     let maxX = 0, vMin = Infinity, vMax = -Infinity;
     for (const p of raw) {
       maxX = Math.max(maxX, Math.abs(p.X));
       vMin = Math.min(vMin, p.V);
       vMax = Math.max(vMax, p.V);
     }
+    for (const b of boundaryRaw) {
+      maxX = Math.max(maxX, Math.abs(b.X));
+      vMin = Math.min(vMin, b.V);
+      vMax = Math.max(vMax, b.V);
+    }
     const vc = (vMin + vMax) * 0.5;
     const scale = Math.max(maxX, 0.001);
+    heartBoundary = boundaryRaw.map(b => ({
+      hx: b.X / scale,
+      hy: (b.V - vc) / scale
+    }));
     return raw.map(p => ({
       hx: p.X / scale,
       hy: (p.V - vc) / scale,
@@ -2149,6 +2176,69 @@
     ctx.restore();
   }
 
+  // 爱心轮廓线：按当前 3D 视角投影，和点云一起旋转
+  function drawHeartContour(cx, geo, appear, front) {
+    if (appear <= 0.01 || heartBoundary.length < 3) return;
+    const m = heartMetrics(geo, cx);
+    const pts = [];
+    for (const b of heartBoundary) {
+      pts.push(project3D(
+        b.hx * m.halfW,
+        (m.cy - geo.midY) - b.hy * m.halfH,
+        0,
+        cx, geo.midY, geo
+      ));
+    }
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+
+    const primary = PALETTE[themeColor('red')][0];
+    const glowColor = PALETTE[themeColor('crimson')][0];
+    const lineColor = PALETTE[themeColor('pink')][0];
+
+    if (!front) {
+      // 爱心内部用主题色渐变填充，让整体形状一眼就能看出是爱心
+      const fillGrad = ctx.createLinearGradient(
+        0, m.cy - m.halfH * 1.05,
+        0, m.cy + m.halfH * 1.12
+      );
+      fillGrad.addColorStop(0, lineColor);
+      fillGrad.addColorStop(0.46, primary);
+      fillGrad.addColorStop(1, glowColor);
+
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = fillGrad;
+      ctx.globalAlpha = appear * 0.46;
+      ctx.fill();
+
+      // 外层再叠一圈柔和光晕
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = glowColor;
+      ctx.globalAlpha = appear * 0.22;
+      ctx.lineWidth = Math.max(12, m.halfW * 0.10);
+      ctx.stroke();
+    } else {
+      // 清晰明亮的爱心轮廓线
+      ctx.strokeStyle = glowColor;
+      ctx.globalAlpha = appear * 0.30;
+      ctx.lineWidth = Math.max(7, m.halfW * 0.05);
+      ctx.stroke();
+
+      ctx.strokeStyle = lineColor;
+      ctx.globalAlpha = appear * 0.98;
+      ctx.lineWidth = Math.max(2.4, m.halfW * 0.015);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawMerry(cx, geo) {
     const a = smooth(merryAt, merryAt + 1.25, time) * treeLayerAlpha;
     if (a <= 0.01) return;
@@ -2211,6 +2301,7 @@
     drawBaseGlow(cx, geo, treeAlpha);
     drawTreeAura(cx, geo, treeAlpha);
     drawHeartAura(cx, geo, heartPresence);
+    drawHeartContour(cx, geo, heartPresence, false);
     drawBaseRings(cx, geo, treeAlpha);
 
     const ribbon = treeAlpha > 0.02 ? ribbonSamples(geo, cx) : [];
@@ -2227,6 +2318,7 @@
 
     drawRibbon(ribbon, 'front');
     drawRibbonDots(ribbon, 'front');
+    drawHeartContour(cx, geo, heartPresence, true);
 
     // 点击换色时的一圈柔和光晕
     const themePulse = (time - themeChangeAt) / 0.75;
