@@ -1300,7 +1300,8 @@
   // 用隐式爱心曲线按极角采样：外圈粒子沿轮廓排布，内部粒子带一点厚度，
   // 这样正面看是标准的圆润双瓣 + 下尖角爱心，旋转时又保留立体感。
   function heartImplicit2D(x, v) {
-    return Math.pow(x * x + v * v - 1, 3) - x * x * v * v * v;
+    // 系数 2.4 让顶部中间的凹口更深，两侧圆润的凸起更分明
+    return Math.pow(x * x + v * v - 1, 3) - 2.4 * x * x * v * v * v;
   }
   function buildHeartPoints(count) {
     const raw = [];
@@ -1359,14 +1360,17 @@
       vMax = Math.max(vMax, b.V);
     }
     const vc = (vMin + vMax) * 0.5;
+    const halfV = Math.max((vMax - vMin) * 0.5, 0.001);
     const scale = Math.max(maxX, 0.001);
+    // 图1的爱心偏宽（宽高约 1.22:1）；把纵向压到 0.82 倍宽，形状更接近图1
+    const heartAspect = 0.82;
     heartBoundary = boundaryRaw.map(b => ({
       hx: b.X / scale,
-      hy: (b.V - vc) / scale
+      hy: ((b.V - vc) / halfV) * heartAspect
     }));
     return raw.map(p => ({
       hx: p.X / scale,
-      hy: (p.V - vc) / scale,
+      hy: ((p.V - vc) / halfV) * heartAspect,
       hz: p.D / scale,
       outline: p.outline
     }));
@@ -1378,7 +1382,7 @@
       cx,
       cy: geo.midY + geo.treeH * 0.02,
       halfW,
-      halfH: halfW * 1.02
+      halfH: halfW
     };
   }
 
@@ -1514,7 +1518,8 @@
     ctx.globalCompositeOperation = 'lighter';
     for (const p of particles) {
       if (p.mode === 'hidden') continue;
-      let a = p.baseAlpha;
+      // 爱心完全成形后，星点退到实心爱心背后做微弱星尘，避免变成一团散乱光点
+      let a = p.baseAlpha * (1 - 0.86 * heartLayerAlpha);
       let size = p.size;
 
       if (p.mode === 'tree' || p.mode === 'heart') {
@@ -2176,65 +2181,86 @@
     ctx.restore();
   }
 
-  // 爱心轮廓线：按当前 3D 视角投影，和点云一起旋转
-  function drawHeartContour(cx, geo, appear, front) {
+  // 最终成形的爱心：实心 3D 心形，正面用主题色渐变，形状和图1一致
+  function drawSolidHeart(cx, geo, appear) {
     if (appear <= 0.01 || heartBoundary.length < 3) return;
     const m = heartMetrics(geo, cx);
-    const pts = [];
-    for (const b of heartBoundary) {
-      pts.push(project3D(
-        b.hx * m.halfW,
-        (m.cy - geo.midY) - b.hy * m.halfH,
-        0,
-        cx, geo.midY, geo
-      ));
-    }
+    const depth = m.halfW * 0.18;
+    const layers = 7;
+    const light = PALETTE[themeColor('pink')][0];
+    const bright = PALETTE[themeColor('red')][0];
+    const deep = PALETTE[themeColor('crimson')][0];
+    const dark = PALETTE[themeColor('wine')][0];
+    const ys = m.cy - geo.midY;
 
     ctx.save();
+    // 外层柔和光晕
     ctx.globalCompositeOperation = 'lighter';
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-    ctx.closePath();
+    ctx.globalAlpha = appear * 0.20;
+    const glowSize = m.halfW * 3.0;
+    ctx.drawImage(
+      glowSprites[themeColor('crimson')],
+      m.cx - glowSize / 2,
+      m.cy - glowSize * 0.47,
+      glowSize,
+      glowSize * 0.94
+    );
 
-    const primary = PALETTE[themeColor('red')][0];
-    const glowColor = PALETTE[themeColor('crimson')][0];
-    const lineColor = PALETTE[themeColor('pink')][0];
+    ctx.globalCompositeOperation = 'source-over';
+    for (let li = 0; li < layers; li++) {
+      const u = li / (layers - 1);
+      const z3 = -depth + u * depth * 2;
+      const pts = [];
+      for (const b of heartBoundary) {
+        pts.push(project3D(
+          b.hx * m.halfW,
+          ys - b.hy * m.halfH,
+          z3,
+          cx, geo.midY, geo
+        ));
+      }
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.closePath();
 
-    if (!front) {
-      // 爱心内部用主题色渐变填充，让整体形状一眼就能看出是爱心
-      const fillGrad = ctx.createLinearGradient(
-        0, m.cy - m.halfH * 1.05,
-        0, m.cy + m.halfH * 1.12
-      );
-      fillGrad.addColorStop(0, lineColor);
-      fillGrad.addColorStop(0.46, primary);
-      fillGrad.addColorStop(1, glowColor);
+      if (li === layers - 1) {
+        // 正面：径向主题色渐变，中心亮、边缘深
+        const grad = ctx.createRadialGradient(
+          m.cx - m.halfW * 0.18, m.cy - m.halfH * 0.30, m.halfW * 0.05,
+          m.cx - m.halfW * 0.04, m.cy + m.halfH * 0.04, m.halfW * 1.32
+        );
+        grad.addColorStop(0, bright);
+        grad.addColorStop(0.36, bright);
+        grad.addColorStop(0.74, deep);
+        grad.addColorStop(1, dark);
+        ctx.fillStyle = grad;
+        ctx.globalAlpha = appear * 0.96;
+        ctx.fill();
 
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = fillGrad;
-      ctx.globalAlpha = appear * 0.46;
-      ctx.fill();
+        // 左上柔和高光
+        const hl = ctx.createRadialGradient(
+          m.cx - m.halfW * 0.34, m.cy - m.halfH * 0.36, 0,
+          m.cx - m.halfW * 0.34, m.cy - m.halfH * 0.36, m.halfW * 0.75
+        );
+        hl.addColorStop(0, light);
+        hl.addColorStop(0.55, 'rgba(0,0,0,0)');
+        hl.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalAlpha = appear * 0.28;
+        ctx.fillStyle = hl;
+        ctx.fill();
 
-      // 外层再叠一圈柔和光晕
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = glowColor;
-      ctx.globalAlpha = appear * 0.22;
-      ctx.lineWidth = Math.max(12, m.halfW * 0.10);
-      ctx.stroke();
-    } else {
-      // 清晰明亮的爱心轮廓线
-      ctx.strokeStyle = glowColor;
-      ctx.globalAlpha = appear * 0.30;
-      ctx.lineWidth = Math.max(7, m.halfW * 0.05);
-      ctx.stroke();
-
-      ctx.strokeStyle = lineColor;
-      ctx.globalAlpha = appear * 0.98;
-      ctx.lineWidth = Math.max(2.4, m.halfW * 0.015);
-      ctx.stroke();
+        // 细微暗边，保证轮廓清楚
+        ctx.strokeStyle = dark;
+        ctx.globalAlpha = appear * 0.55;
+        ctx.lineWidth = Math.max(1.5, m.halfW * 0.010);
+        ctx.stroke();
+      } else {
+        // 后层稍微深一点，拖动旋转时能看出 3D 厚度
+        ctx.fillStyle = li > layers * 0.58 ? deep : dark;
+        ctx.globalAlpha = appear * (0.90 + 0.06 * u);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -2301,7 +2327,6 @@
     drawBaseGlow(cx, geo, treeAlpha);
     drawTreeAura(cx, geo, treeAlpha);
     drawHeartAura(cx, geo, heartPresence);
-    drawHeartContour(cx, geo, heartPresence, false);
     drawBaseRings(cx, geo, treeAlpha);
 
     const ribbon = treeAlpha > 0.02 ? ribbonSamples(geo, cx) : [];
@@ -2318,7 +2343,7 @@
 
     drawRibbon(ribbon, 'front');
     drawRibbonDots(ribbon, 'front');
-    drawHeartContour(cx, geo, heartPresence, true);
+    drawSolidHeart(cx, geo, heartPresence);
 
     // 点击换色时的一圈柔和光晕
     const themePulse = (time - themeChangeAt) / 0.75;
