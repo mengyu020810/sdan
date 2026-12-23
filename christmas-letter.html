@@ -1514,8 +1514,7 @@
     ctx.globalCompositeOperation = 'lighter';
     for (const p of particles) {
       if (p.mode === 'hidden') continue;
-      // 爱心完全成形后，星点退到实心爱心背后做微弱星尘，避免边缘出现光点圈
-      let a = p.baseAlpha * (1 - 0.94 * heartLayerAlpha);
+      let a = p.baseAlpha;
       let size = p.size;
 
       if (p.mode === 'tree' || p.mode === 'heart') {
@@ -2150,14 +2149,14 @@
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     let size = m.halfW * 3.8;
-    ctx.globalAlpha = appear * 0.07;
+    ctx.globalAlpha = appear * 0.13;
     ctx.drawImage(
       glowSprites[themeColor('crimson')],
       m.cx - size / 2, m.cy - size * 0.46,
       size, size * 0.92
     );
     size = m.halfW * 2.5;
-    ctx.globalAlpha = appear * 0.04;
+    ctx.globalAlpha = appear * 0.09;
     ctx.drawImage(
       glowSprites[themeColor('pink')],
       m.cx - size / 2, m.cy - size * 0.46,
@@ -2312,7 +2311,6 @@
 
     drawRibbon(ribbon, 'front');
     drawRibbonDots(ribbon, 'front');
-    drawSolidHeart(cx, geo, heartPresence);
 
     // 点击换色时的一圈柔和光晕
     const themePulse = (time - themeChangeAt) / 0.75;
