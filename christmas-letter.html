@@ -803,6 +803,7 @@
   let treeLayerAlpha = 1;
   let heartLayerAlpha = 0;
   let heartBoundary = [];
+  let heartDust = [];
   const MORPH_GATHER = 1.25;
   const MORPH_TOTAL = 2.05;
 
@@ -1299,19 +1300,49 @@
     // 系数 2.4 让顶部中间的凹口更深，两侧圆润的凸起更分明
     return Math.pow(x * x + v * v - 1, 3) - 2.4 * x * x * v * v * v;
   }
+  function heartRadiusAt(th) {
+    let lo = 0, hi = 2.0;
+    for (let k = 0; k < 28; k++) {
+      const mid = (lo + hi) * 0.5;
+      if (heartImplicit2D(mid * Math.cos(th), mid * Math.sin(th)) <= 0) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  }
+
   function buildHeartPoints(count) {
+    // 爱心轮廓（有序的边界点）和最大半径
+    const boundaryRaw = [];
+    const BN = 180;
+    let rMax = 0;
+    for (let i = 0; i < BN; i++) {
+      const th = i / BN * TAU;
+      const R = heartRadiusAt(th);
+      rMax = Math.max(rMax, R);
+      boundaryRaw.push({
+        X: R * Math.cos(th),
+        V: R * Math.sin(th)
+      });
+    }
+
     const raw = [];
     for (let i = 0; i < count; i++) {
-      const th = rnd(0, TAU);
-      let lo = 0, hi = 2.0;
-      for (let k = 0; k < 28; k++) {
-        const mid = (lo + hi) * 0.5;
-        if (heartImplicit2D(mid * Math.cos(th), mid * Math.sin(th)) <= 0) lo = mid;
-        else hi = mid;
-      }
-      const R = lo;
-      let s, D;
       const outline = Math.random() < 0.36;
+      let th, R;
+      if (outline) {
+        th = rnd(0, TAU);
+        R = heartRadiusAt(th);
+      } else {
+        // 内部点的角度按 R² 加权，再配合 s=√u，让爱心内部面积密度均匀
+        let guard = 0;
+        do {
+          th = rnd(0, TAU);
+          R = heartRadiusAt(th);
+          guard++;
+        } while (guard < 40 && Math.random() > (R * R) / (rMax * rMax));
+      }
+
+      let s, D;
       if (outline) {
         s = rnd(0.945, 1.0);
         D = rnd(-1, 1) * 0.025;
@@ -1324,23 +1355,6 @@
         D,
         V: R * s * Math.sin(th),
         outline
-      });
-    }
-
-    // 单独取一圈有序的边界点，用来自动描绘清晰的爱心轮廓线
-    const boundaryRaw = [];
-    const BN = 180;
-    for (let i = 0; i < BN; i++) {
-      const th = i / BN * TAU;
-      let lo = 0, hi = 2.0;
-      for (let k = 0; k < 28; k++) {
-        const mid = (lo + hi) * 0.5;
-        if (heartImplicit2D(mid * Math.cos(th), mid * Math.sin(th)) <= 0) lo = mid;
-        else hi = mid;
-      }
-      boundaryRaw.push({
-        X: lo * Math.cos(th),
-        V: lo * Math.sin(th)
       });
     }
 
@@ -1364,6 +1378,33 @@
       hx: b.X / scale,
       hy: ((b.V - vc) / halfV) * heartAspect
     }));
+
+    // 额外的心形星尘：均匀填充内部，把整体密度提升到上一版下部的水平
+    heartDust = [];
+    const dustCount = Math.round(count * 0.8);
+    for (let i = 0; i < dustCount; i++) {
+      let X = 0, V = 0, ok = false;
+      for (let t = 0; t < 100; t++) {
+        X = rnd(-1.15, 1.15);
+        V = rnd(-1.25, 1.45);
+        if (heartImplicit2D(X, V) <= 0) { ok = true; break; }
+      }
+      if (!ok) { X = 0; V = 0; }
+      const D = rnd(-1, 1) * 0.30;
+      const cr = Math.random();
+      const color = cr < 0.24 ? 'crimson' : cr < 0.50 ? 'red' : cr < 0.68 ? 'wine' : cr < 0.82 ? 'pink' : cr < 0.90 ? 'rose' : cr < 0.96 ? 'gold' : cr < 0.985 ? 'white' : 'violet';
+      heartDust.push({
+        hx: X / scale,
+        hy: ((V - vc) / halfV) * heartAspect,
+        hz: D / scale,
+        color,
+        size: rnd(4.6, 8.8),
+        baseAlpha: rnd(0.30, 0.56),
+        phase: rnd(0, TAU),
+        tw: rnd(0.8, 2.4)
+      });
+    }
+
     return raw.map(p => ({
       hx: p.X / scale,
       hy: ((p.V - vc) / halfV) * heartAspect,
@@ -1533,6 +1574,37 @@
       if (a <= 0.015) continue;
       ctx.globalAlpha = clamp(a, 0, 1);
       ctx.drawImage(glowSprites[themeColor(p.color)], p.x - size / 2, p.y - size / 2, size, size);
+    }
+    ctx.restore();
+  }
+
+  // 爱心内部的补充星尘：均匀分布，提升整个爱心的星空密度
+  function drawHeartDust(cx, geo, appear) {
+    if (appear <= 0.01 || !heartDust.length) return;
+    const m = heartMetrics(geo, cx);
+    const ys = m.cy - geo.midY;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const d of heartDust) {
+      const pt = project3D(
+        d.hx * m.halfW,
+        ys - d.hy * m.halfH,
+        d.hz * m.halfW,
+        cx, geo.midY, geo
+      );
+      const df = clamp((pt.depth / (geo.maxHalf * 1.3 || 1) + 1) / 2, 0, 1);
+      const tw = Math.sin(time * d.tw + d.phase);
+      const a = appear * d.baseAlpha * (0.55 + 0.45 * tw) * (0.62 + 0.38 * df);
+      const size = d.size * (0.84 + 0.16 * (tw * 0.5 + 0.5)) * (0.82 + 0.36 * df);
+      if (a <= 0.015) continue;
+      ctx.globalAlpha = clamp(a, 0, 1);
+      ctx.drawImage(
+        glowSprites[themeColor(d.color)],
+        pt.x + Math.sin(time * d.tw + d.phase) * 0.8 - size / 2,
+        pt.y + Math.cos(time * d.tw + d.phase) * 0.9 - size / 2,
+        size,
+        size
+      );
     }
     ctx.restore();
   }
@@ -2303,6 +2375,7 @@
 
     drawTrunkStars(cx, geo, treeAlpha);
     drawParticles();
+    drawHeartDust(cx, geo, heartPresence);
     drawFairyLights(cx, geo, treeAlpha);
     drawStarOrnaments(cx, geo, treeAlpha);
     drawBaubles(cx, geo, treeAlpha);
