@@ -1256,6 +1256,10 @@
         hx: heartPts[i].hx,
         hy: heartPts[i].hy,
         hz: heartPts[i].hz,
+        heartOutline: heartPts[i].outline,
+        heartRimColor: heartPts[i].outline
+          ? (Math.random() < 0.62 ? 'pink' : Math.random() < 0.45 ? 'red' : 'gold')
+          : null,
         mode: 'hidden',
         x: 0, y: 0, vx: 0, vy: 0,
         fromX: 0, fromY: 0,
@@ -1292,41 +1296,37 @@
     return project3D(x3, yRel, z3, cx, geo.midY, geo);
   }
 
-  // 3D 爱心公式求表面深度，再生成带体积的爱心点云
+  // 用隐式爱心曲线按极角采样：外圈粒子沿轮廓排布，内部粒子带一点厚度，
+  // 这样正面看是标准的圆润双瓣 + 下尖角爱心，旋转时又保留立体感。
   function heartImplicit2D(x, v) {
     return Math.pow(x * x + v * v - 1, 3) - x * x * v * v * v;
-  }
-  function heartImplicit3D(x, d, v) {
-    return Math.pow(x * x + 2.25 * d * d + v * v - 1, 3)
-      - x * x * v * v * v
-      - 0.1125 * d * d * v * v * v;
   }
   function buildHeartPoints(count) {
     const raw = [];
     for (let i = 0; i < count; i++) {
-      let X = 0, V = 0;
-      let ok = false;
-      for (let t = 0; t < 80; t++) {
-        X = rnd(-1.12, 1.12);
-        V = rnd(-1.12, 1.02);
-        if (heartImplicit2D(X, V) <= 0) { ok = true; break; }
-      }
-      if (!ok) { X = 0; V = 0; }
-
-      let lo = 0, hi = 0.85;
-      for (let k = 0; k < 22; k++) {
+      const th = rnd(0, TAU);
+      let lo = 0, hi = 2.0;
+      for (let k = 0; k < 28; k++) {
         const mid = (lo + hi) * 0.5;
-        if (heartImplicit3D(X, mid, V) <= 0) lo = mid;
+        if (heartImplicit2D(mid * Math.cos(th), mid * Math.sin(th)) <= 0) lo = mid;
         else hi = mid;
       }
-      const dMax = lo;
-      let D;
-      if (Math.random() < 0.58) {
-        D = (Math.random() < 0.5 ? 1 : -1) * dMax * rnd(0.72, 1.0);
+      const R = lo;
+      let s, D;
+      const outline = Math.random() < 0.36;
+      if (outline) {
+        s = rnd(0.945, 1.0);
+        D = rnd(-1, 1) * 0.025;
       } else {
-        D = rnd(-0.85, 0.85) * dMax;
+        s = Math.sqrt(rnd(0.008, 1)) * 0.93;
+        D = rnd(-1, 1) * 0.36 * Math.sqrt(Math.max(0, 1 - Math.pow(s / 0.93, 2)));
       }
-      raw.push({ X, D, V });
+      raw.push({
+        X: R * s * Math.cos(th),
+        D,
+        V: R * s * Math.sin(th),
+        outline
+      });
     }
 
     let maxX = 0, vMin = Infinity, vMax = -Infinity;
@@ -1340,7 +1340,8 @@
     return raw.map(p => ({
       hx: p.X / scale,
       hy: (p.V - vc) / scale,
-      hz: p.D / scale
+      hz: p.D / scale,
+      outline: p.outline
     }));
   }
 
@@ -1503,8 +1504,19 @@
       }
 
       if (a <= 0.015) continue;
+      let colorKey = p.color;
+      if (p.heartOutline && (p.mode === 'heart' || p.mode === 'toHeart')) {
+        // 爱心外圈用更亮、更统一的主题色，让轮廓清晰像图1
+        colorKey = p.heartRimColor || 'pink';
+        if (p.mode === 'heart') {
+          a *= 1.16;
+          size *= 1.12;
+        }
+      } else if (p.mode === 'heart') {
+        a *= 1.05;
+      }
       ctx.globalAlpha = clamp(a, 0, 1);
-      ctx.drawImage(glowSprites[themeColor(p.color)], p.x - size / 2, p.y - size / 2, size, size);
+      ctx.drawImage(glowSprites[themeColor(colorKey)], p.x - size / 2, p.y - size / 2, size, size);
     }
     ctx.restore();
   }
